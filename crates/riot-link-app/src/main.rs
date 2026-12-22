@@ -112,6 +112,7 @@ struct Toast {
 #[derive(Debug, Clone)]
 enum Message {
     Tick,
+    FastPoll,
     DragWindow,
     MinimizeWindow,
     CloseToTray,
@@ -292,6 +293,7 @@ impl RiotLinkApp {
 
     fn subscription(&self) -> Subscription<Message> {
         let tick = iced::time::every(Duration::from_millis(750)).map(|_| Message::Tick);
+        let fast_poll = iced::time::every(Duration::from_millis(100)).map(|_| Message::FastPoll);
         let keys = keyboard::on_key_press(|key, modifiers| match (key, modifiers) {
             (Key::Character(c), Modifiers::CTRL) if c.eq_ignore_ascii_case("k") => {
                 Some(Message::FocusSearch)
@@ -299,7 +301,7 @@ impl RiotLinkApp {
             (Key::Named(Named::Escape), _) => Some(Message::EscapePressed),
             _ => None,
         });
-        Subscription::batch([tick, keys])
+        Subscription::batch([tick, fast_poll, keys])
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -311,7 +313,10 @@ impl RiotLinkApp {
                         self.toast = None;
                     }
                 }
+                Task::none()
+            }
 
+            Message::FastPoll => {
                 // Poll single-instance restore notifications
                 if let Some(rx) = &self.restore_rx {
                     if rx.try_recv().is_ok() {
@@ -325,7 +330,10 @@ impl RiotLinkApp {
                         match action {
                             TrayAction::ShowWindow => return Self::restore_window_task(),
                             TrayAction::SwitchAccount(id) => {
-                                return self.update(Message::SwitchAccount(id));
+                                return Task::batch([
+                                    Self::restore_window_task(),
+                                    self.update(Message::SwitchAccount(id)),
+                                ]);
                             }
                             TrayAction::ExitApp => std::process::exit(0),
                         }
