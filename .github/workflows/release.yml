@@ -2,59 +2,90 @@ name: Build & Release Riot Link
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (e.g. v1.0.0)'
+        description: 'Release version tag (e.g. v2.0.0)'
         required: false
-        default: 'v1.0.0'
+        default: 'v2.0.0'
 
 permissions:
   contents: write
 
 jobs:
-  build:
-    name: Build Windows Standalone Executable
+  test:
+    name: Run Rust Tests & Clippy
     runs-on: windows-latest
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
         with:
-          python-version: '3.12'
-          cache: 'pip'
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+      - name: Run Unit Tests
+        run: cargo test --workspace --locked
 
-      - name: Build Executable with PyInstaller
-        run: |
-          pyinstaller --clean -y RiotLink.spec
+  release:
+    name: Build Windows Native Executable & Publish
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust Toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo Dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Build Release Binary
+        run: cargo build --release --workspace --locked
 
       - name: Prepare Release Package & Checksums
         shell: pwsh
         run: |
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "${{ github.event.inputs.version }}" }
-          if (-not $tag) { $tag = "v1.0.0" }
+          if (-not $tag) { $tag = "v2.0.0" }
 
-          # Create distribution package folder
-          $pkgDir = "dist/RiotLink-package"
-          New-Item -ItemType Directory -Path $pkgDir -Force
-          Copy-Item -Path "dist/RiotLink.exe" -Destination "$pkgDir/"
-          Copy-Item -Path "README.md" -Destination "$pkgDir/"
+          New-Item -ItemType Directory -Path "dist/RiotLink-package" -Force
+          Copy-Item -Path "target/release/riot-link.exe" -Destination "dist/RiotLink.exe"
+          Copy-Item -Path "dist/RiotLink.exe" -Destination "dist/RiotLink-package/RiotLink.exe"
+          Copy-Item -Path "README.md" -Destination "dist/RiotLink-package/README.md"
 
-          # Create ZIP archive
           $zipName = "RiotLink-${tag}-windows-x64.zip"
-          Compress-Archive -Path "$pkgDir/*" -DestinationPath "dist/$zipName" -Force
+          Compress-Archive -Path "dist/RiotLink-package/*" -DestinationPath "dist/$zipName" -Force
 
-          # Generate SHA256 checksums
           $exeHash = (Get-FileHash -Path "dist/RiotLink.exe" -Algorithm SHA256).Hash
           $zipHash = (Get-FileHash -Path "dist/$zipName" -Algorithm SHA256).Hash
 
@@ -69,8 +100,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          name: "Riot Link ${{ github.ref_name || github.event.inputs.version || 'v1.0.0' }}"
-          tag_name: ${{ github.ref_name || github.event.inputs.version || 'v1.0.0' }}
+          name: "Riot Link ${{ github.ref_name || github.event.inputs.version || 'v2.0.0' }}"
+          tag_name: ${{ github.ref_name || github.event.inputs.version || 'v2.0.0' }}
           draft: false
           prerelease: false
           generate_release_notes: true

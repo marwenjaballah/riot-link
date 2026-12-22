@@ -1,0 +1,29 @@
+[package]
+name = "riot-link-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Riot Link - Native Rust + Iced 1-Click Riot Account Switcher"
+
+[[bin]]
+name = "riot-link"
+path = "src/main.rs"
+
+[dependencies]
+riot-link-core = { path = "../riot-link-core" }
+iced = { workspace = true }
+rfd = { workspace = true }
+tray-icon = { workspace = true }
+image = { workspace = true }
+ureq = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+self-replace = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true }
